@@ -15,8 +15,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "${{ matrix.version }}" }
       - name: Install nautra
+        shell: bash # which stops when the download fails
         run: |
-          curl -fsSL https://raw.githubusercontent.com/nautrahq/nautra/v0.9.0/scripts/install.sh | NAUTRA_INSTALL_DIR="$HOME/nautra" sh -s -- 0.9.0
+          curl -fsSL --retry 5 --retry-all-errors https://raw.githubusercontent.com/nautrahq/nautra/v0.9.0/scripts/install.sh | NAUTRA_INSTALL_DIR="$HOME/nautra" sh -s -- 0.9.0
+          "$HOME/nautra/nautra" --version
           echo "$HOME/nautra" >> "$GITHUB_PATH"
       - run: test -z "$(gofmt -l .)" && go vet ./...
       - run: go test -race -timeout 5m -v ./...

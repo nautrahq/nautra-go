@@ -111,6 +111,35 @@ func TestTalksWhileItRuns(t *testing.T) {
 	equal(t, r.ExitCode, 0)
 }
 
+func TestWaitTakesWhatWasNotRead(t *testing.T) {
+	start := func(arguments ...string) *nautra.Process {
+		t.Helper()
+		p, err := nautra.Box{Image: image}.Start(t.Context(), arguments...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	wait := func(p *nautra.Process) *nautra.Result {
+		t.Helper()
+		r, err := p.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := wait(start("sh", "-c", "cat; head -c 1000000 /dev/zero; head -c 1000000 /dev/zero >&2")) // and closes the input
+	equal(t, len(r.Stdout), 1_000_000)
+	equal(t, len(r.Stderr), 1_000_000)
+	p := start("sh", "-c", "exit 5")
+	if _, err := io.ReadAll(p.Stdout); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	p.Terminate() // too late
+	equal(t, wait(p).ExitCode, 5)
+}
+
 func TestMountsToReadUnlessSaid(t *testing.T) {
 	d := t.TempDir()
 	if err := os.WriteFile(filepath.Join(d, "f"), []byte("here"), 0o600); err != nil {
