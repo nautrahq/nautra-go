@@ -1,0 +1,13 @@
+Nautra
+Copyright 2026 Aid-On
+
+This product includes software developed at Aid-On (https://github.com/Aid-On).
+
+The contents of this repository are licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+A nautra binary is built with the native sandbox of Porta
+(https://github.com/almide/porta, the `sandbox/` package), which is licensed
+under the Apache License, Version 2.0. Its source is not in this repository.
+
+"Nautra" and the Nautra logo are trademarks of Aid-On (see TRADEMARKS.md).

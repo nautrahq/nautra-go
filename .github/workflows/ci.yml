@@ -1,0 +1,22 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], version: ["1.24", "stable"] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "${{ matrix.version }}" }
+      - name: Install nautra
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/nautrahq/nautra/v0.9.0/scripts/install.sh | NAUTRA_INSTALL_DIR="$HOME/nautra" sh -s -- 0.9.0
+          echo "$HOME/nautra" >> "$GITHUB_PATH"
+      - run: test -z "$(gofmt -l .)" && go vet ./...
+      - run: go test -race -timeout 5m -v ./...
