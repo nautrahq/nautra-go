@@ -52,9 +52,13 @@ type Box struct {
 	Network []string
 	Secrets []Secret
 
-	MemoryMiB int           // the most memory the program may use, if not 0
-	Timeout   time.Duration // the most a run may take, if not 0, not counting the time to fetch the image
-	Workdir   string
+	// MemoryMiB is the most memory the program may use, if not 0.
+	MemoryMiB int
+
+	// Timeout is the most a run may take, if not 0, not counting the time to fetch the image. The first run with one on a
+	// machine may spend a few seconds of it compiling nautra's kernel.
+	Timeout time.Duration
+	Workdir string
 
 	// Stdin is what [Box.Run] gives the program to read. Nil is nothing. A read that is under way when the program ends
 	// is left to itself.

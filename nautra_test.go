@@ -25,9 +25,11 @@ import (
 const image = "mirror.gcr.io/library/busybox:1.37"
 
 func TestMain(m *testing.M) {
-	if _, err := (nautra.Box{Image: image}).Run(context.Background(), "true"); err != nil { // fetches the image
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	for _, timeout := range []time.Duration{time.Minute, 0} { // fetches the image, and compiles the kernel as a run with and without a deadline has it
+		if _, err := (nautra.Box{Image: image, Timeout: timeout}).Run(context.Background(), "true"); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	os.Exit(m.Run())
 }
