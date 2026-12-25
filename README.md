@@ -28,7 +28,7 @@ The program ends when `ctx` is done.
 
 ## What it needs
 
-It runs the `nautra` program, tested with 0.9.0: install it [as its documentation says](https://nautrahq.github.io/nautra/get-started/install/), or name it with `NAUTRA_BIN` or `Box.Binary`. Go 1.24 or newer.
+It runs the `nautra` program, tested with 0.9.1: install it [as its documentation says](https://nautrahq.github.io/nautra/get-started/install/), or name it with `NAUTRA_BIN` or `Box.Binary`. Go 1.24 or newer.
 
 - macOS on Apple silicon, or Linux on x86-64 or arm64.
 - Linux images are the `linux/arm64` ones on every machine. A WebAssembly program is run with `Wasm: true`.
