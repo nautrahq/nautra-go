@@ -12,7 +12,8 @@ import (
 	"sync/atomic"
 )
 
-// Process is a running program. Read Stdout and Stderr as it writes them; what is not read may hold it up.
+// Process is a running program. Read Stdout and Stderr as it writes them; what is not read may hold it up until
+// [Process.Wait].
 type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader
@@ -21,7 +22,7 @@ type Process struct {
 	ctx        context.Context
 	cmd        *exec.Cmd
 	run        *run
-	said       *tail
+	said       *tail // the end of Stderr, where nautra says why it refused the run
 	terminated atomic.Bool
 	wait       func() (*Result, error)
 }
@@ -57,26 +58,41 @@ func (p *Process) start() (err error) {
 	return p.cmd.Start()
 }
 
-// Wait waits for the program's end. Read all of Stdout and Stderr first: what is left in them is lost.
+// Wait closes Stdin and waits for the program's end. The result holds what was not read of Stdout and Stderr, so nothing
+// else may be reading them, or writing to Stdin, by now.
 func (p *Process) Wait() (*Result, error) { return p.wait() }
 
 func (p *Process) end() (*Result, error) {
 	defer p.run.close()
-	_, _ = io.Copy(io.Discard, p.Stderr) // why nautra refused the run, if it did
+	_ = p.Stdin.Close()
+	var out, errs bytes.Buffer
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		_, _ = out.ReadFrom(p.Stdout)
+	}()
+	_, _ = errs.ReadFrom(p.Stderr)
+	<-read
 	waited := p.cmd.Wait()
-	if p.terminated.Load() {
+	// It may have ended by itself just before.
+	if p.terminated.Load() && !p.cmd.ProcessState.Exited() {
 		return nil, ErrTerminated
 	}
 	if err := p.ctx.Err(); err != nil && !p.cmd.ProcessState.Success() {
 		return nil, err
 	}
-	return p.run.result(p.cmd.ProcessState, waited, p.said.Bytes())
+	result, err := p.run.result(p.cmd.ProcessState, waited, p.said.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	result.Stdout, result.Stderr = out.Bytes(), errs.Bytes()
+	return result, nil
 }
 
-// Terminate ends the program now.
+// Terminate ends the program now, if it still runs. [Process.Wait] then returns [ErrTerminated].
 func (p *Process) Terminate() {
 	p.terminated.Store(true)
-	_ = p.cmd.Process.Kill() // it may have ended by itself
+	_ = p.cmd.Process.Kill()
 }
 
 // tail keeps the last of what is written to it.

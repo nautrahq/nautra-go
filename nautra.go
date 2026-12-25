@@ -97,7 +97,7 @@ type Refusal struct {
 // Result is how a program ended. An exit code other than 0 is no error.
 type Result struct {
 	ExitCode int
-	Stdout   []byte // what it wrote; of a [Process], nothing
+	Stdout   []byte // what it wrote; of a [Process], what was not read of it
 	Stderr   []byte
 	TimedOut bool // whether the box's Timeout ended it. The exit code is then 124.
 	Refusals []Refusal
