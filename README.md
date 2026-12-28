@@ -40,7 +40,11 @@ It runs the `nautra` program, tested with 0.9.1: install it [as its documentatio
 - **Secrets**: a value put on HTTPS requests to one host. The program holds a placeholder.
 - **Variables**: only what is given. They go to nautra by a private file, apart from values with a line break or with a space at either end, which are on its command line, where other users of the machine can see them.
 
-`Result.Refusals` tells what the program tried and was not allowed to do.
+`Result.Refusals` tells what the program tried and was not allowed to do, and `Result.Usage` what it used: processor time, and memory at its most.
+
+`Box.MaxOutput` is how much of its output is held. Set it for a program you do not trust: one that never stops writing would fill your memory.
+
+Nautra itself is given `HOME`, `PATH`, `TMPDIR` and `NAUTRA_*` of your process's variables, and no others.
 
 An exit code other than 0 is not an error. A `*RefusedError` says that nautra did not start the program, and why.
 

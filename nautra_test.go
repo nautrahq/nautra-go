@@ -161,6 +161,53 @@ func TestEndsAtItsDeadline(t *testing.T) {
 	equal(t, string(r.Stdout), "a\n")
 }
 
+func TestHoldsNoMoreOutputThanItIsTold(t *testing.T) {
+	const write = "head -c 5000000 /dev/zero; head -c 10 /dev/zero >&2; exit 3"
+	box := nautra.Box{Image: image, MaxOutput: 1000}
+	r := sh(t, box, write)
+	equal(t, len(r.Stdout), 1000)
+	equal(t, len(r.Stderr), 10)
+	equal(t, r.Truncated, true)
+	equal(t, r.ExitCode, 3) // it went on to its end
+	p, err := box.Start(t.Context(), "sh", "-c", write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err = p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, len(r.Stdout), 1000)
+	equal(t, r.Truncated, true)
+	r = sh(t, box, "head -c 1000 /dev/zero")
+	equal(t, len(r.Stdout), 1000)
+	equal(t, r.Truncated, false)
+}
+
+func TestSaysWhatWasUsed(t *testing.T) {
+	r := sh(t, nautra.Box{}, "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done")
+	if u := r.Usage; u.CPU < 10*time.Millisecond || u.Wall < u.CPU || u.MemoryPeak < 1<<20 {
+		t.Fatalf("%+v", u)
+	}
+}
+
+func TestGivesNautraOnlyTheVariablesItReads(t *testing.T) {
+	said := filepath.Join(t.TempDir(), "said")
+	binary := filepath.Join(t.TempDir(), "nautra")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nenv > "+said+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DATABASE_PASSWORD", "kept here")
+	t.Setenv("NAUTRA_NO_CACHE", "1")
+	_, _ = nautra.Box{Image: image, Binary: binary, Secrets: []nautra.Secret{{Name: "TOKEN", Host: "a.example", Value: "given"}}}.Run(t.Context(), "true")
+	data, err := os.ReadFile(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(data); strings.Contains(s, "kept here") || !strings.Contains(s, "NAUTRA_NO_CACHE=1") || !strings.Contains(s, "TOKEN=given") || !strings.Contains(s, "HOME=") {
+		t.Fatal(s)
+	}
+}
+
 func TestSaysWhyARunIsRefused(t *testing.T) {
 	refused := func(err error) string {
 		t.Helper()
@@ -283,7 +330,7 @@ func TestSaysWhatIsWrong(t *testing.T) {
 		{}, {Image: "--privileged"}, {Image: image, Env: map[string]string{"A B": "c"}}, {Image: image, Env: map[string]string{"A": "\x00"}},
 		{Image: image, Volumes: []nautra.Volume{{Host: "/a", Guest: "/b:rw"}}}, {Image: image, Volumes: []nautra.Volume{{Host: "/a", Guest: "b"}}},
 		{Image: image, Network: []string{""}}, {Image: image, Secrets: []nautra.Secret{{Name: "NAUTRA_HOME", Host: "a.example", Value: "x"}}},
-		{Image: image, MemoryMiB: -1}, {Image: image, Timeout: -1},
+		{Image: image, MemoryMiB: -1}, {Image: image, MaxOutput: -1}, {Image: image, Timeout: -1},
 	} {
 		var refused *nautra.RefusedError
 		if _, err := wrong.Run(t.Context(), "true"); err == nil || errors.As(err, &refused) {

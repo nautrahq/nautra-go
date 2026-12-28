@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // run is one run's command line, and the private directory with its variables and its audit record.
@@ -53,7 +54,7 @@ func (b Box) prepare(arguments []string) (_ *run, err error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{directory: directory, audit: filepath.Join(directory, "audit.jsonl"), env: os.Environ()}
+	r := &run{directory: directory, audit: filepath.Join(directory, "audit.jsonl"), env: environment()}
 	defer func() {
 		if err != nil {
 			r.close()
@@ -83,6 +84,15 @@ func (b Box) prepare(arguments []string) (_ *run, err error) {
 	return r, nil
 }
 
+// environment is what nautra itself reads of this process's variables. The others stay here: they may be secrets, and
+// nautra has no use for them.
+func environment() []string {
+	return slices.DeleteFunc(os.Environ(), func(variable string) bool {
+		name, _, _ := strings.Cut(variable, "=")
+		return !slices.Contains([]string{"HOME", "PATH", "TMPDIR"}, name) && !strings.HasPrefix(name, "NAUTRA_")
+	})
+}
+
 func (r *run) command(ctx context.Context) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, r.line[0], r.line[1:]...)
 	cmd.Env = r.env
@@ -104,13 +114,17 @@ func (r *run) result(state *os.ProcessState, waited error, stderr []byte) (*Resu
 		var e struct {
 			Kind, Decision, Name, Host, Address, Path, Reason string
 			Port                                              int
-			TimeoutHit                                        bool `json:"timeout_hit"`
+			TimeoutHit                                        bool  `json:"timeout_hit"`
+			CPU                                               int64 `json:"cpu_us"`
+			Wall                                              int64 `json:"wall_us"`
+			MemoryPeak                                        int64 `json:"memory_peak_bytes"`
 		}
 		if err := json.Unmarshal(line, &e); err != nil {
 			return nil, fmt.Errorf("nautra: its audit record: %w", err)
 		}
 		if e.Kind == "run" {
 			ran, result.TimedOut = e.Decision != "deny", e.TimeoutHit
+			result.Usage = Usage{time.Duration(e.CPU) * time.Microsecond, time.Duration(e.Wall) * time.Microsecond, e.MemoryPeak}
 		} else if e.Decision == "deny" {
 			target := ""
 			for _, t := range []string{e.Name, e.Host, e.Address, e.Path} {

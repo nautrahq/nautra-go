@@ -60,6 +60,10 @@ type Box struct {
 	Timeout time.Duration
 	Workdir string
 
+	// MaxOutput is how many bytes of Stdout, and as many of Stderr, a [Result] holds, if not 0. The program goes on, and
+	// what it writes beyond that is let go. Without it a program that never stops writing fills this process's memory.
+	MaxOutput int
+
 	// Stdin is what [Box.Run] gives the program to read. Nil is nothing. A read that is under way when the program ends
 	// is left to itself.
 	Stdin io.Reader
@@ -101,6 +105,16 @@ type Result struct {
 	Stderr   []byte
 	TimedOut bool // whether the box's Timeout ended it. The exit code is then 124.
 	Refusals []Refusal
+
+	Truncated bool // whether it wrote more than MaxOutput
+	Usage     Usage
+}
+
+// Usage is what a program used, as nautra measured it. Nautra's own work, such as translating a Linux program, is not in it.
+type Usage struct {
+	CPU        time.Duration // of the thread that ran it
+	Wall       time.Duration // with compiling or loading it: what Timeout counts
+	MemoryPeak int64         // the most bytes it held at once. A Linux program's kernel is in it, so it may be more than MemoryMiB.
 }
 
 // Run runs a program to its end and collects what it wrote. When ctx is done it ends the program and returns ctx's error.
@@ -110,7 +124,7 @@ func (b Box) Run(ctx context.Context, arguments ...string) (*Result, error) {
 		return nil, err
 	}
 	defer r.close()
-	var out, errs bytes.Buffer
+	out, errs := head{most: b.MaxOutput}, head{most: b.MaxOutput}
 	cmd := r.command(ctx)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	var stdin io.WriteCloser
@@ -136,9 +150,30 @@ func (b Box) Run(ctx context.Context, arguments ...string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	result.Stdout, result.Stderr = out.Bytes(), errs.Bytes()
+	result.Stdout, result.Stderr, result.Truncated = out.Bytes(), errs.Bytes(), out.more || errs.more
 	return result, nil
 }
+
+// head keeps the first of what is written to it: all of it, if most is 0.
+type head struct {
+	bytes.Buffer
+	most int
+	more bool // there was more
+}
+
+func (h *head) Write(b []byte) (int, error) {
+	n := len(b)
+	if h.most > 0 && n > h.most-h.Len() {
+		b, h.more = b[:h.most-h.Len()], true
+	}
+	h.Buffer.Write(b)
+	return n, nil
+}
+
+// ReadFrom takes the place of the buffer's own, which would keep all of it.
+func (h *head) ReadFrom(r io.Reader) (int64, error) { return io.Copy(writer{h}, r) }
+
+type writer struct{ io.Writer }
 
 var (
 	name = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -198,8 +233,8 @@ func (b Box) options() ([]string, error) {
 		}
 		options = append(options, "--secret="+s.Name+"@"+s.Host)
 	}
-	if b.MemoryMiB < 0 || b.Timeout < 0 {
-		return nil, errors.New("nautra: MemoryMiB and Timeout are not less than 0")
+	if b.MemoryMiB < 0 || b.Timeout < 0 || b.MaxOutput < 0 {
+		return nil, errors.New("nautra: MemoryMiB, Timeout and MaxOutput are not less than 0")
 	}
 	if b.MemoryMiB > 0 {
 		options = append(options, fmt.Sprintf("--memory=%dm", b.MemoryMiB))
