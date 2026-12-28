@@ -22,6 +22,7 @@ type Process struct {
 	ctx        context.Context
 	cmd        *exec.Cmd
 	run        *run
+	most       int
 	said       *tail // the end of Stderr, where nautra says why it refused the run
 	terminated atomic.Bool
 	wait       func() (*Result, error)
@@ -34,7 +35,7 @@ func (b Box) Start(ctx context.Context, arguments ...string) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Process{ctx: ctx, run: r, cmd: r.command(ctx), said: &tail{}}
+	p := &Process{ctx: ctx, run: r, most: b.MaxOutput, cmd: r.command(ctx), said: &tail{}}
 	p.wait = sync.OnceValues(p.end)
 	if err := p.start(); err != nil {
 		r.close()
@@ -65,7 +66,7 @@ func (p *Process) Wait() (*Result, error) { return p.wait() }
 func (p *Process) end() (*Result, error) {
 	defer p.run.close()
 	_ = p.Stdin.Close()
-	var out, errs bytes.Buffer
+	out, errs := head{most: p.most}, head{most: p.most}
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
@@ -85,7 +86,7 @@ func (p *Process) end() (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	result.Stdout, result.Stderr = out.Bytes(), errs.Bytes()
+	result.Stdout, result.Stderr, result.Truncated = out.Bytes(), errs.Bytes(), out.more || errs.more
 	return result, nil
 }
 
